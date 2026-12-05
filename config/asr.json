@@ -1,0 +1,25 @@
+{
+  "_comment": "Ordered ASR failover chain for the LiteLLM AI Gateway. Index 0 = primary. API keys are NEVER stored here — each service reads the key from the environment variable named by its 'api_key_env' field (default LITELLM_API_KEY).",
+  "services": [
+    {
+      "name": "asr-ismc",
+      "base_url": "http://172.30.0.133:4000/v1",
+      "model": "asr-ismc",
+      "api_key_env": "LITELLM_API_KEY",
+      "default_language": "fa",
+      "timeout": 120.0,
+      "enabled": true,
+      "note": "PRIMARY. Internal (IP, faster) endpoint. Public alternative: https://ai.ismc.ir/api/v1 (DNS, TLS)."
+    },
+    {
+      "name": "whisper-persian-4",
+      "base_url": "http://172.30.0.133:4000/v1",
+      "model": "whisper-persian-4",
+      "api_key_env": "LITELLM_API_KEY",
+      "default_language": "fa",
+      "timeout": 120.0,
+      "enabled": true,
+      "note": "BACKUP (Whisper Persian 4). 'model' is a PLACEHOLDER — run scripts/discover_asr_models.py, find the 'CANDIDATE for backup' id (whisper + fa/persian/4), and replace 'model' with the exact id."
+    }
+  ]
+}

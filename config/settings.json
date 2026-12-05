@@ -1,0 +1,8 @@
+{
+  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "vector_db": "chromadb",
+  "srt_offset": 0.0,
+  "max_duration": 180.0,
+  "default_language": "fa",
+  "qdrant_config_path": "config/qdrant.json"
+}

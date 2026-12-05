@@ -1,12 +1,38 @@
 # Core dependencies
 pydantic>=2.0.0
+requests>=2.28.0
 chromadb>=0.4.0
 sentence-transformers>=2.2.0
+
+# Vector-DB backends.
+# chromadb (default) is above; qdrant-client is the selectable alternative
+# backend (src/adapters/qdrant_adapter.py). It is imported lazily, so the rest
+# of the pipeline works without it installed.
+qdrant-client>=1.7.0
 
 # Optional but recommended
 numpy>=1.24.0
 
-# For future API layer
-# fastapi>=0.100.0
-# uvicorn>=0.23.0
+# GPU / ML dependencies
+#
+# faster-whisper pulls in ctranslate2 automatically (CTranslate2 is the
+# backend that gives faster-whisper its GPU acceleration).
+faster-whisper>=1.0.0
+torch>=2.0.0
+torchaudio>=2.0.0
 
+# ────────────────────────────────────────────────────────────────────────────
+# GPU: for a CUDA build of torch, override the default (CPU) wheels with:
+#
+#     pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
+#
+# (use --index-url https://download.pytorch.org/whl/cu118 for CUDA 11.8)
+#
+# The plain `torch>=2.0.0` above installs from PyPI (CPU build by default),
+# which is safe everywhere. Reinstalling with the CUDA index upgrades to a
+# GPU build without breaking anything else.
+# ────────────────────────────────────────────────────────────────────────────
+
+# Administration Web API (api/ + api/run_admin.py)
+fastapi>=0.100.0
+uvicorn[standard]>=0.23.0

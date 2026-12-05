@@ -1,32 +1,89 @@
 """Embedding model adapter for text embeddings"""
 
+import logging
 from typing import List, Optional
 from pathlib import Path
 import hashlib
 import pickle
 
 
+logger = logging.getLogger(__name__)
+
+
+def _cuda_available() -> bool:
+    """Return True if a CUDA-capable build of torch is available.
+
+    Never raises: if torch is not installed (or is a CPU build), this
+    safely returns False so callers can fall back to CPU.
+    """
+    try:
+        import torch
+        return torch.is_available() and torch.cuda.is_available()
+    except Exception:
+        return False
+
+
+def _resolve_device(device: Optional[str]) -> str:
+    """Resolve a requested device into a concrete 'cuda'/'cpu' value.
+
+    - None  -> auto-detect ('cuda' when available, else 'cpu')
+    - 'auto'-> same as None
+    - 'cuda' -> 'cuda' if available, else warn and fall back to 'cpu'
+    - 'cpu'  -> 'cpu'
+    - anything else -> 'cpu' with a warning
+    """
+    if device is None or device == "auto":
+        if _cuda_available():
+            return "cuda"
+        return "cpu"
+
+    if device == "cuda":
+        if _cuda_available():
+            return "cuda"
+        logger.warning(
+            "CUDA was requested but is not available. Falling back to CPU."
+        )
+        return "cpu"
+
+    if device == "cpu":
+        return "cpu"
+
+    logger.warning(
+        "Unknown device %r requested. Falling back to 'cpu'.", device
+    )
+    return "cpu"
+
+
 class EmbeddingAdapter:
     """Adapter for embedding model operations"""
     
-    def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2", cache_dir: Optional[Path] = None):
+    def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2", cache_dir: Optional[Path] = None, device: Optional[str] = None):
         """Initialize embedding adapter
         
         Args:
             model_name: Name of the embedding model
             cache_dir: Optional directory for caching embeddings
+            device: Device to load the model on. One of None (auto-detect),
+                "auto", "cuda" or "cpu". If "cuda" is requested but CUDA is
+                unavailable, it safely falls back to "cpu".
         """
         self.model_name = model_name
         self.cache_dir = cache_dir
+        self.device = _resolve_device(device)
         self._model = None
         self._cache = {}
+        logger.info(
+            "EmbeddingAdapter device resolved to %r (model=%s)",
+            self.device,
+            self.model_name,
+        )
     
     def _load_model(self):
         """Lazy load embedding model"""
         if self._model is None:
             try:
                 from sentence_transformers import SentenceTransformer
-                self._model = SentenceTransformer(self.model_name)
+                self._model = SentenceTransformer(self.model_name, device=self.device)
             except ImportError:
                 raise ImportError(
                     "sentence-transformers not installed. "
@@ -136,4 +193,3 @@ class EmbeddingAdapter:
                 pickle.dump(embedding, f)
         except Exception:
             pass  # Ignore cache write errors
-

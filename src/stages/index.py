@@ -8,16 +8,32 @@ from src.stages.base import BaseStage, StageExecutionError
 from src.contracts.models.stage_outputs import IndexOutput
 from src.utils.srt_parser import parse_srt_file
 from src.core.chunking import chunk_srt_entries
-from src.adapters.chromadb_adapter import ChromaDBAdapter
+from src.core.vector_db import create_vector_db
 from src.adapters.embedding_adapter import EmbeddingAdapter
 
 
 class IndexStage(BaseStage):
-    """Index stage: chunks and indexes movie subtitles in ChromaDB"""
+    """Index stage: chunks and indexes movie subtitles in a vector DB.
+
+    The backend is selectable via ``vector_db`` ("chromadb" default, or
+    "qdrant"). The ChromaDB path is unchanged for the default.
+    """
     
-    def __init__(self, project_root: Optional[Path] = None, embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"):
+    def __init__(
+        self,
+        project_root: Optional[Path] = None,
+        embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2",
+        device: Optional[str] = None,
+        vector_db: str = "chromadb",
+        qdrant_url: Optional[str] = None,
+        qdrant_api_key: Optional[str] = None,
+    ):
         super().__init__(project_root)
         self.embedding_model = embedding_model
+        self.device = device
+        self.vector_db = vector_db
+        self.qdrant_url = qdrant_url
+        self.qdrant_api_key = qdrant_api_key
     
     def run(self, project_id: str, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Execute index stage"""
@@ -35,14 +51,25 @@ class IndexStage(BaseStage):
         from src.core.chunking import chunk_srt_entries_3_sentence
         chunks = chunk_srt_entries_3_sentence(srt_entries)
         
-        # Initialize adapters
+        # Initialize vector-DB adapter (backend-selectable; chromadb default).
         index_path = self.get_project_path(project_id) / "index" / "chroma"
-        chroma_adapter = ChromaDBAdapter(persist_directory=index_path)
+        if self.vector_db == "qdrant":
+            db = create_vector_db(
+                "qdrant",
+                collection_name=f"movie_subtitles_{project_id}",
+                url=self.qdrant_url,
+                api_key=self.qdrant_api_key,
+            )
+            index_backend = "qdrant"
+        else:
+            db = create_vector_db("chromadb", persist_directory=index_path)
+            index_backend = "chromadb"
         
         cache_dir = self.get_project_path(project_id) / "index" / "embeddings_cache"
         embedding_adapter = EmbeddingAdapter(
             model_name=self.embedding_model,
-            cache_dir=cache_dir
+            cache_dir=cache_dir,
+            device=self.device
         )
         
         # Prepare data for ChromaDB
@@ -68,14 +95,22 @@ class IndexStage(BaseStage):
             })
             ids.append(f"movie_{i:06d}")
         
-        # Add to ChromaDB
-        chroma_adapter.add_chunks(
-            collection_name=collection_name,
-            chunks=chunk_texts,
-            embeddings=embeddings,
-            metadatas=metadatas,
-            ids=ids
-        )
+        # Add to the vector DB (backend-agnostic upsert).
+        if index_backend == "qdrant":
+            db.upsert_chunks(
+                chunks=chunk_texts,
+                embeddings=embeddings,
+                metadatas=metadatas,
+                ids=ids
+            )
+        else:
+            db.add_chunks(
+                collection_name=collection_name,
+                chunks=chunk_texts,
+                embeddings=embeddings,
+                metadatas=metadatas,
+                ids=ids
+            )
         
         total_duration = sum(chunk.duration for chunk in chunks)
         
@@ -85,7 +120,9 @@ class IndexStage(BaseStage):
             total_duration=total_duration
         )
         
-        return output.model_dump()
+        result = output.model_dump()
+        result["vector_db"] = index_backend
+        return result
     
     def load_input(self, project_id: str) -> Dict[str, Any]:
         """Load ingest stage output"""

@@ -7,16 +7,32 @@ import json
 from src.stages.base import BaseStage, StageExecutionError
 from src.contracts.models.stage_outputs import SearchOutput, SearchMatch
 from src.utils.srt_parser import parse_srt_file, SRTEntry
-from src.adapters.chromadb_adapter import ChromaDBAdapter
+from src.core.vector_db import create_vector_db
 from src.adapters.embedding_adapter import EmbeddingAdapter
 
 
 class SearchStage(BaseStage):
-    """Search stage: semantic search for narration in movie subtitles"""
+    """Search stage: semantic search for narration in movie subtitles.
+
+    The vector-DB backend is selectable via ``vector_db`` ("chromadb" default,
+    or "qdrant"). The ChromaDB path is unchanged for the default.
+    """
     
-    def __init__(self, project_root: Optional[Path] = None, embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"):
+    def __init__(
+        self,
+        project_root: Optional[Path] = None,
+        embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2",
+        device: Optional[str] = None,
+        vector_db: str = "chromadb",
+        qdrant_url: Optional[str] = None,
+        qdrant_api_key: Optional[str] = None,
+    ):
         super().__init__(project_root)
         self.embedding_model = embedding_model
+        self.device = device
+        self.vector_db = vector_db
+        self.qdrant_url = qdrant_url
+        self.qdrant_api_key = qdrant_api_key
     
     def run(self, project_id: str, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Execute search stage"""
@@ -33,15 +49,26 @@ class SearchStage(BaseStage):
         
         if not narration_srt_files:
             raise StageExecutionError("No narration SRT files found in ingest output")
-        
-        # Initialize adapters (reuse for all narration files)
+        # Initialize vector-DB adapter (backend-selectable; chromadb default).
         index_path = self.get_project_path(project_id) / "index" / "chroma"
-        chroma_adapter = ChromaDBAdapter(persist_directory=index_path)
+        if self.vector_db == "qdrant":
+            db = create_vector_db(
+                "qdrant",
+                collection_name=f"movie_subtitles_{project_id}",
+                url=self.qdrant_url,
+                api_key=self.qdrant_api_key,
+            )
+            search_backend = "qdrant"
+        else:
+            db = create_vector_db("chromadb", persist_directory=index_path)
+            search_backend = "chromadb"
+        
         
         cache_dir = self.get_project_path(project_id) / "index" / "embeddings_cache"
         embedding_adapter = EmbeddingAdapter(
             model_name=self.embedding_model,
-            cache_dir=cache_dir
+            cache_dir=cache_dir,
+            device=self.device
         )
         
         # Get collection name from index output
@@ -70,21 +97,30 @@ class SearchStage(BaseStage):
                 # Embed query chunk
                 query_embedding = embedding_adapter.embed_text(chunk.text)
                 
-                # Query ChromaDB (get top 3 results for fallback options)
-                results = chroma_adapter.query(
-                    collection_name=collection_name,
-                    query_embeddings=[query_embedding],
-                    n_results=3
-                )
+                # Query the vector DB (get top 3 results for fallback options).
+                if search_backend == "qdrant":
+                    results = db.query(embedding=query_embedding, n_results=3)
+                else:
+                    results = db.query(
+                        collection_name=collection_name,
+                        query_embeddings=[query_embedding],
+                        n_results=3
+                    )
                 
-                # Process results
-                if results.get("ids") and len(results["ids"][0]) > 0:
-                    for i, (id_val, metadata, distance) in enumerate(zip(
-                        results["ids"][0],
-                        results["metadatas"][0],
-                        results["distances"][0]
-                    )):
-                        similarity_score = 1.0 - distance  # Convert distance to similarity
+                # Process results (both backends yield the same shape here).
+                result_ids = (
+                    results["ids"][0]
+                    if (isinstance(results, dict) and results.get("ids"))
+                    else [r["id"] for r in results]
+                )
+                if len(result_ids) > 0:
+                    for i, id_val in enumerate(result_ids):
+                        if isinstance(results, dict):
+                            metadata = results["metadatas"][0][i]
+                            similarity_score = 1.0 - results["distances"][0][i]
+                        else:
+                            metadata = results[i]["metadata"]
+                            similarity_score = results[i]["score"]
                         
                         match = SearchMatch(
                             segment_id=id_val,
@@ -103,7 +139,9 @@ class SearchStage(BaseStage):
                         all_matches.append(match_dict)
         
         output = SearchOutput(matches=all_matches)
-        return output.model_dump()
+        result = output.model_dump()
+        result["vector_db"] = search_backend
+        return result
     
     def load_input(self, project_id: str) -> Dict[str, Any]:
         """Load ingest output"""

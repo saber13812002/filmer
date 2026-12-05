@@ -10,6 +10,8 @@
 6. [اجرای Pipeline](#اجرای-pipeline)
 7. [دیباگ و Troubleshooting](#دیباگ-و-troubleshooting)
 8. [بررسی موفقیت](#بررسی-موفقیت)
+9. [وضعیت cut_video.py (Legacy)](#وضعیت-cutvideopy-legacy)
+10. [فرمت timeline.json](#فرمت-timelinejson)
 
 ---
 
@@ -210,6 +212,43 @@ cat projects/tt0133093/outputs/timeline.json
 
 ---
 
+### مرحله 5: Render (رندر ویدیو با FFmpeg)
+
+```bash
+python scripts/run_stage.py render --project-id tt0133093
+```
+
+در صورت نیاز به مسیر خاص FFmpeg:
+
+```bash
+python scripts/run_stage.py render --project-id tt0133093 --ffmpeg-path "C:/path/to/ffmpeg.exe"
+```
+
+**این مرحله:**
+1. فایل `outputs/timeline.json` را می‌خواند
+2. با مدل Pydantic `Timeline` اعتبارسنجی می‌کند
+3. در دسترس بودن FFmpeg را بررسی می‌کند (`ffmpeg -version`)
+4. ویدیو را با `FFmpegAdapter.cut_and_concat_video()` برش و concat می‌کند
+
+**فرمت FFmpeg:**
+- هر segment با `trim=start={start}:end={end},setpts=PTS-STARTPTS[v{i}]` بریده می‌شود
+- همه trim ها با `;` به هم متصل شده و سپس `concat=n={count}:v=1:a=0[outv]` اضافه می‌شود
+- **`-map "[outv]"`**: خروجی ویدیو = ویدیوی trim + concatenated شده
+- **`-map "1:a:0"`**: خروجی صدا = **کل** صدای narration (از t=0)
+- **`concat=...:a=0`**: صدای اصلی ویدیو **حذف** می‌شود
+- **بدون re-alignment**: `adelay`، `amix`، `apad` یا `atrim` وجود ندارد
+- **`-shortest`**: تنها coupling طول (خروجی به پایان می‌رسد وقتی کوتاه‌تر تمام شود)
+
+**خروجی:**
+- `projects/tt0133093/outputs/outputs/render_output.json`
+
+**بررسی:**
+```bash
+cat projects/tt0133093/outputs/outputs/render_output.json
+```
+
+---
+
 ## اجرای یکجا (Script)
 
 فایل `run_full_pipeline.sh` ایجاد کنید:
@@ -229,6 +268,9 @@ python scripts/run_stage.py search --project-id $PROJECT_ID || exit 1
 
 echo "=== Step 4: Timeline ==="
 python scripts/run_stage.py timeline --project-id $PROJECT_ID || exit 1
+
+echo "=== Step 5: Render ==="
+python scripts/run_stage.py render --project-id $PROJECT_ID || exit 1
 
 echo "=== [OK] Pipeline completed! ==="
 ```
@@ -426,6 +468,56 @@ du -sh projects/tt0133093/index/embeddings_cache/
 
 ---
 
+## وضعیت cut_video.py (Legacy)
+
+اسکریپت‌های `cut_video.py` (ریشه رپو) و `legacy/cut_video.py` **کاملاً مستقل** و از نظر عملکردی **یکسان** هستند: هر دو یک `main()` دارند، مسیر FFmpeg را به صورت hardcoded ویندوزی (`C:\Program Files (x86)\FastPCTools\Fast Screen Recorder\ffmpeg.exe`) استفاده می‌کنند، `timeline.json` را از دایرکتوری فعلی می‌خوانند و فقط از `input`، `narration`، `output` و `segments[].start/.end` استفاده می‌کنند.
+
+**این اسکریپت‌ها در pipeline فعلی استفاده نمی‌شوند.** هیچ بخشی از `src/` یا `scripts/` آن‌ها را import یا اجرا نمی‌کند. تنها مراجع:
+- یک پیام print در `scripts/run_timeline_mvp.py` که به کاربر توصیه می‌کند `legacy/cut_video.py` را به صورت دستی اجرا کند
+- `timeline.json` مینیمال که MVP به صورت عمدی در ریشه پروژه می‌نویسد تا به legacy cutter داده شود
+
+**رندرر فعلی و رسمی** pipeline `src/` است (`src/stages/render.py` → `src/adapters/ffmpeg_adapter.py`). الگوریتم (filter graph + دستور) در هر سه پیاده‌سازی یکسان است؛ تفاوت‌ها فقط در packaging، binary resolution، path resolution و error handling هستند.
+
+---
+
+## فرمت timeline.json
+
+فایل `timeline.json` در زمان رندر توسط مدل Pydantic `Timeline` (`src/contracts/models/timeline.py`) اعتبارسنجی می‌شود. یک JSON-Schema مرجع در `src/contracts/schemas/timeline.schema.json` وجود دارد (در زمان رندر دوباره validation نمی‌شود).
+
+**فرمت مینیمال** (ریشه پروژه، توسط `TimelineStageMVP` نوشته می‌شود، توسط `cut_video.py` legacy خوانده می‌شود): فقط `input`, `narration`, `output`, `segments[].{start,end}`.
+
+**فرمت کامل** (`outputs/timeline.json`، توسط `RenderStage` خوانده می‌شود): full model dump.
+
+`RenderStage` هر دو فرمت را می‌پذیرد چون تمام فیلدهای غیر-هسته‌ای در مدل Pydantic optional هستند.
+
+### فیلدهای سطح بالا
+
+| فیلد | الزامی | مصرف‌شده توسط رندرر |
+|---|---|---|
+| `input` | **الزامی** | ✅ بله |
+| `narration` | **الزامی** | ✅ بله |
+| `output` | **الزامی** | ✅ بله |
+| `segments` | **الزامی** | ✅ بله |
+| `global_overlays` | اختیاری | ❌ خیر (parsed، applied نمی‌شود) |
+| `metadata` | اختیاری | ❌ خیر (فقط provenance) |
+
+### فیلدهای `segments[]`
+
+| فیلد | الزامی | مصرف‌شده توسط رندرر |
+|---|---|---|
+| `start` | **الزامی** | ✅ بله |
+| `end` | **الزامی** | ✅ بله |
+| `score` | اختیاری | ❌ خیر |
+| `priority` | اختیاری | ❌ خیر |
+| `weight` | اختیاری | ❌ خیر |
+| `spoiler` | اختیاری | ❌ خیر |
+| `transitions` | اختیاری | ❌ خیر (پیاده‌سازی نشده) |
+| `overlays` | اختیاری | ❌ خیر (پیاده‌سازی نشده) |
+| `cta_insert` | اختیاری | ❌ خیر (پیاده‌سازی نشده) |
+| `narration_alignment` | اختیاری | ❌ خیر (پیاده‌سازی نشده) |
+
+---
+
 ## ساختار پروژه نهایی
 
 ```
@@ -443,12 +535,15 @@ projects/tt0133093/
 │   ├── ingest_output.json
 │   ├── index_output.json
 │   ├── search_output.json
-│   └── timeline.json     # خروجی نهایی
+│   ├── timeline.json     # خروجی stage timeline
+│   └── outputs/
+│       └── render_output.json  # خروجی stage render
 └── logs/
     ├── ingest.log
     ├── index.log
     ├── search.log
-    └── timeline.log
+    ├── timeline.log
+    └── render.log
 ```
 
 ---

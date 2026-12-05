@@ -1,24 +1,60 @@
-# فایل‌های پرحجم فیلم
-/films/input/*.mp4
-/films/input/*.avi
-/films/input/*.mkv
-/films/output/*.mp4
-/films/output/*.avi
-/films/output/*.mkv
+# ============================================================
+#  Filmer — .gitignore
+# ============================================================
 
-# فایل‌های صوتی نقد (پرحجم)
-/films/narration/*.m4a
-/films/narration/*.mp3
-/films/narration/*.wav
+# ── Secrets / keys (NEVER commit) ───────────────────────────
+# The API key is read from the environment (LITELLM_API_KEY), never stored.
+.env
+*.env
+*.key
+*.pem
+secrets/
 
-# داده‌های runtime پروژه
+# ── Generated / large media (NEVER commit) ──────────────────
+# Video containers (anywhere in the tree)
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.webm
+
+# Narration / generated audio
+*.m4a
+*.mp3
+*.wav
+*.flac
+
+# Explicitly generated demo media (covered above, listed for clarity)
+/films/input/movie.mp4
+/films/narration/narration.m4a
+
+# Final rendered output (any location)
+final.mp4
+**/final.mp4
+
+# ── Project runtime data (vector stores, rendered outputs) ──
 /projects/
+projects/*/index/
+projects/*/index/chroma/
+projects/*/index/*.sqlite*
+projects/*/outputs/
+**/chroma/
+**/chroma.sqlite3
 
-# Timeline خروجی (می‌تواند در git باشد اگر کوچک است)
+# ── Python / environment ───────────────────────────────────
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ── Timeline (keep tracked if small; uncomment to ignore) ──
 # /timeline.json
 
-# فایل‌های SRT کوچک می‌توانند در git باشند
-# /films/input/*.srt
-# /films/narration/*.srt
-/src/*
-/.venv
+# ── NOTE: config/asr.json and config/settings.json are INTENTIONALLY
+#     TRACKED. They store only `api_key_env` (the variable NAME) and
+#     non-secret defaults — never the key itself. Do NOT ignore them. ──

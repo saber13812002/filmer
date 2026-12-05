@@ -132,8 +132,48 @@ class TimelineStage(BaseStage):
         # Save timeline JSON
         timeline_path = self.get_outputs_path(project_id) / "timeline.json"
         save_timeline_json(timeline, timeline_path)
-        
+
+        # Collect the 2nd/3rd ranked (rank 1 and 2) matches for each
+        # narration chunk and write them to alternative.json so downstream
+        # consumers can offer fallback segments.
+        #
+        # NOTE: we use the raw `search_data["matches"]` (list of dicts) rather
+        # than `search_output.matches` (list of SearchMatch objects) because
+        # the SearchMatch Pydantic model does not carry the `result_rank`
+        # field — it is only present in the raw JSON written by SearchStage.
+        #
+        # The `search_data` dict comes from `load_input()` (the on-disk
+        # `search_output.json`), so its `matches` entries are plain dicts.
+        # `search_output.matches` (from `SearchOutput(**search_data)`) are
+        # SearchMatch model instances, which is why we must NOT use that here.
+        raw_matches = search_data.get("matches", [])
+        self._write_alternatives(project_id, raw_matches)
+
         return timeline.model_dump()
+
+    def _write_alternatives(self, project_id: str, matches) -> Path:
+        """Write alternative (rank 1 and 2) matches to alternative.json."""
+        alternatives = []
+        for match in matches:
+            rank = match.get("result_rank") if isinstance(match, dict) else getattr(match, "result_rank", 0)
+            if rank not in (1, 2):
+                continue
+            entry = {
+                "segment_id": match.get("segment_id") if isinstance(match, dict) else match.segment_id,
+                "start_time": match.get("start_time") if isinstance(match, dict) else match.start_time,
+                "end_time": match.get("end_time") if isinstance(match, dict) else match.end_time,
+                "similarity_score": match.get("similarity_score") if isinstance(match, dict) else match.similarity_score,
+                "narration_text": match.get("narration_text") if isinstance(match, dict) else match.narration_text,
+                "narration_time": match.get("narration_time") if isinstance(match, dict) else getattr(match, "narration_time", None),
+                "rank": rank,
+            }
+            alternatives.append(entry)
+
+        output_path = self.get_outputs_path(project_id) / "alternative.json"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
+            json.dump(alternatives, f, indent=2, ensure_ascii=False)
+        return output_path
     
     def load_input(self, project_id: str) -> Dict[str, Any]:
         """Load search output"""

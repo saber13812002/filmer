@@ -25,6 +25,8 @@ def main():
     parser.add_argument("--movie-video", help="Path to movie video file (optional)")
     parser.add_argument("--project-root", type=Path, help="Project root directory")
     parser.add_argument("--similarity-threshold", type=float, default=0.75, help="Similarity threshold (default: 0.75)")
+    parser.add_argument("--max-duration", type=float, default=None,
+                        help="Maximum output video duration in seconds (optional)")
     parser.add_argument("--copyright-min-gap", type=float, default=30.0, help="Minimum time gap for copyright compliance (default: 30.0 seconds)")
     parser.add_argument("--embedding-model", default="sentence-transformers/all-MiniLM-L6-v2", help="Embedding model name")
     
@@ -88,6 +90,7 @@ def main():
         options=ProjectOptions(
             similarity_threshold=args.similarity_threshold,
             min_segment_length=3.0,
+            max_duration=args.max_duration,
             preset="standard"
         ),
         embedding=EmbeddingConfig(

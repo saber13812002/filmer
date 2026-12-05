@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Filmer Administration</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">🎬</span>
+      <div>
+        <h1>Filmer Administration</h1>
+        <p class="subtitle">ASR failover · pipeline settings · live health check</p>
+      </div>
+    </div>
+    <div class="key-status" id="key-status" data-state="unknown">
+      <span class="key-dot"></span>
+      <span class="key-text" id="key-text">API key: checking…</span>
+    </div>
+  </header>
+
+  <div id="api-error-banner" class="error-banner" hidden>
+    ⚠️ <strong>API not reachable.</strong> Is <code>python api/run_admin.py</code> running?
+  </div>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="asr" role="tab" aria-selected="true">
+      1 · ASR Services
+    </button>
+    <button class="tab" data-tab="settings" role="tab" aria-selected="false">
+      2 · Key Settings
+    </button>
+    <button class="tab" data-tab="health" role="tab" aria-selected="false">
+      3 · Health Check
+    </button>
+  </nav>
+
+  <main>
+    <!-- ══════════════ TAB 1 — ASR SERVICES ══════════════ -->
+    <section id="tab-asr" class="panel" role="tabpanel">
+      <div class="panel-head">
+        <h2>ASR Failover Chain</h2>
+        <p class="panel-desc">
+          Ordered list — index 0 is the <strong>primary</strong>, the rest are fallbacks.
+          Use <strong>↑ / ↓</strong> to reorder, then <strong>Save</strong>.
+        </p>
+      </div>
+
+      <div class="asr-key-note" id="asr-key-note"></div>
+
+      <div class="service-list" id="service-list" aria-live="polite"></div>
+
+      <div class="asr-actions">
+        <button id="btn-add-service" class="btn btn-secondary">＋ Add service</button>
+        <button id="btn-discover" class="btn btn-secondary">🔍 Discover models</button>
+        <button id="btn-save-asr" class="btn btn-primary">💾 Save ASR config</button>
+      </div>
+
+      <div id="asr-status" class="save-status" aria-live="polite"></div>
+
+      <div class="discover-box" id="discover-box" hidden>
+        <h3>Discovered ASR-relevant models</h3>
+        <p class="panel-desc">
+          Copy the <strong>Whisper Persian 4</strong> id into the backup service's
+          <code>model</code> field, then Save.
+        </p>
+        <div id="discover-content"></div>
+      </div>
+    </section>
+
+    <!-- ══════════════ TAB 2 — KEY SETTINGS ══════════════ -->
+    <section id="tab-settings" class="panel" role="tabpanel" hidden>
+      <div class="panel-head">
+        <h2>Key Settings</h2>
+        <p class="panel-desc">
+          Pipeline-wide defaults. Saved to <code>config/settings.json</code>.
+        </p>
+      </div>
+
+      <form id="settings-form" class="settings-grid" autocomplete="off">
+        <label class="field">
+          <span>Embedding model</span>
+          <input type="text" name="embedding_model"
+                 placeholder="sentence-transformers/all-MiniLM-L6-v2" />
+          <small>Sentence-transformers model id used to embed SRT chunks.</small>
+        </label>
+
+        <label class="field">
+          <span>Vector database</span>
+          <select name="vector_db">
+            <option value="chromadb">chromadb (default)</option>
+            <option value="qdrant">qdrant</option>
+          </select>
+          <small>Vector store backend for movie SRT embeddings.</small>
+        </label>
+
+        <label class="field">
+          <span>SRT offset (seconds)</span>
+          <input type="number" step="0.1" name="srt_offset" placeholder="0.0" />
+          <small>Shift movie SRT times before indexing (0 = disable).</small>
+        </label>
+
+        <label class="field">
+          <span>Max duration (seconds)</span>
+          <input type="number" step="1" min="0" name="max_duration" placeholder="180" />
+          <small>Expected maximum narration/output length, e.g. 180 (3 min).</small>
+        </label>
+
+        <label class="field">
+          <span>Default language</span>
+          <select name="default_language">
+            <option value="fa">fa (Persian)</option>
+            <option value="en">en (English)</option>
+            <option value="fr">fr (French)</option>
+            <option value="de">de (German)</option>
+            <option value="auto">auto (detect)</option>
+          </select>
+          <small>Default ASR language code.</small>
+        </label>
+
+        <div class="field actions-row">
+          <button type="submit" class="btn btn-primary">💾 Save settings</button>
+        </div>
+      </form>
+      <div id="settings-status" class="save-status" aria-live="polite"></div>
+    </section>
+
+    <!-- ══════════════ TAB 3 — HEALTH CHECK ══════════════ -->
+    <section id="tab-health" class="panel" role="tabpanel" hidden>
+      <div class="panel-head">
+        <h2>Health Check</h2>
+        <p class="panel-desc">
+          Live reachability + auth check per ASR service via <code>GET /models</code>.
+          <span class="status-green inline-pill">✓ GREEN</span> healthy ·
+          <span class="status-red inline-pill">✗ RED</span> failed (detail shown).
+        </p>
+      </div>
+
+      <div class="health-actions">
+        <button id="btn-run-health" class="btn btn-primary btn-big">▶ Run Health Check</button>
+      </div>
+
+      <div id="health-key-note" class="asr-key-note"></div>
+
+      <div id="health-results" class="health-results" aria-live="polite">
+        <p class="muted">Click <strong>Run Health Check</strong> to probe the gateway.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    Filmer Administration · API key read from environment, masked in all responses.
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

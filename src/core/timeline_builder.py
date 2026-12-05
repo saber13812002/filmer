@@ -47,7 +47,11 @@ def build_timeline(
             score=match.similarity_score
         )
         segments.append(segment)
-    
+
+    # Enforce max_duration (if set) by trimming the segment list.
+    if options is not None and options.max_duration is not None:
+        segments = _truncate_segments_to_max_duration(segments, options.max_duration)
+
     metadata = None
     if project_id or movie_id or options:
         metadata = TimelineMetadata(
@@ -98,6 +102,32 @@ def save_timeline_json(timeline: Timeline, output_path: Path, minimal: bool = Fa
     else:
         with open(output_path, 'w', encoding='utf-8') as f:
             f.write(timeline.model_dump_json(indent=2, exclude_none=True))
+
+
+def _truncate_segments_to_max_duration(
+    segments: List[Segment],
+    max_duration: Optional[float]
+) -> List[Segment]:
+    """Truncate a list of segments so their cumulative duration fits within
+    ``max_duration``.
+
+    Segments are iterated in order; as soon as adding the next segment would
+    push the running total past ``max_duration``, the loop breaks and the
+    remaining segments are dropped. If ``max_duration`` is ``None`` (or non
+    positive), the list is returned unchanged.
+    """
+    if not max_duration or max_duration <= 0:
+        return segments
+
+    truncated: List[Segment] = []
+    total = 0.0
+    for seg in segments:
+        dur = max(0.0, seg.end - seg.start)
+        if total + dur > max_duration:
+            break
+        truncated.append(seg)
+        total += dur
+    return truncated
 
 
 def build_timeline_for_narration_intervals(
@@ -224,6 +254,10 @@ def build_timeline_for_narration_intervals(
             for m in filtered_matches
         ]
     
+    # Enforce max_duration (if set) by trimming the segment list.
+    if options is not None and options.max_duration is not None:
+        segments = _truncate_segments_to_max_duration(segments, options.max_duration)
+
     metadata = None
     if project_id or movie_id or options:
         metadata = TimelineMetadata(

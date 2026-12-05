@@ -1,0 +1,11 @@
+{
+  "_comment": "Qdrant vector DB connection config. API key is read from env var QDRANT_API_KEY (never stored here).",
+  "url": "http://172.20.1.53:6333",
+  "api_key_env": "QDRANT_API_KEY",
+  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "embedding_dim": 384,
+  "collection_prefix": "filmer",
+  "distance": "Cosine",
+  "replication_factor": 1,
+  "write_factor": 1
+}
