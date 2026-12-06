@@ -105,8 +105,9 @@ def test_hms_to_seconds():
     assert _hms_to_seconds("1:02:03.500") == pytest.approx(3600 + 123.5)
     # No fraction.
     assert _hms_to_seconds("0:01:30") == pytest.approx(90.0)
-    # Short fraction is right-padded to milliseconds: "48" -> 0.048.
-    assert _hms_to_seconds("0:00:3.48") == pytest.approx(3.048)
+    # Short fraction is right-padded to milliseconds: "48" -> 480ms.
+    # "0:00:3.48" == 3s + 0.480s == 3.480 (consistent with "0:00:3.480").
+    assert _hms_to_seconds("0:00:3.48") == pytest.approx(3.48)
     # Comma as the fraction separator.
     assert _hms_to_seconds("0:00:3,480") == pytest.approx(3.48)
 

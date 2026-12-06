@@ -139,6 +139,11 @@ class SearchStage(BaseStage):
                         all_matches.append(match_dict)
         
         output = SearchOutput(matches=all_matches)
+        # SearchMatch (declared type for SearchOutput.matches) only declares
+        # a few fields, so the enriched keys (narration_time, narration_file_id,
+        # chunk_index, result_rank) are dropped during validation. Downstream
+        # TimelineStage needs them, so keep `matches` as the raw enriched dicts.
+        output.matches = all_matches
         result = output.model_dump()
         result["vector_db"] = search_backend
         return result

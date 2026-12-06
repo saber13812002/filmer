@@ -1,31 +1,38 @@
 version: '3.8'
 
+# =============================================================================
+# filmer — single-service orchestrator
+# -----------------------------------------------------------------------------
+# * CPU-first: no GPU / nvidia device reservations (this host is CPU-only).
+# * Secrets are injected at RUNTIME from the repo's .env file (chmod 600) via
+#   `env_file`. They are never baked into the image and never printed.
+# * Web admin UI is exposed on host port 8510 -> container 8500.
+#   (Host 8000 and 8500 are already used by other services on 172.30.0.133.)
+# =============================================================================
 services:
   filmer:
     build: .
+    image: rag.ai.ismc.ir/filmer:2026.12.04
     container_name: filmer
+    restart: unless-stopped
+    ports:
+      - "8510:8500"
     volumes:
-      # فایل‌های فیلم و زیرنویس
       - ./films:/app/films
-      # خروجی‌ها و داده‌های پروژه
       - ./projects:/app/projects
-      # JSON خروجی‌های legacy
       - ./mix:/app/mix
-      # Timeline خروجی
       - ./timeline.json:/app/timeline.json
+      - ./config:/app/config
     working_dir: /app
-    stdin_open: true
-    tty: true
+    # Runtime secret injection — keys live ONLY here / in .env, never in image.
+    env_file:
+      - ./.env
     environment:
-      - NVIDIA_VISIBLE_DEVICES=all
-      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
-    # GPU passthrough (requires the NVIDIA Container Toolkit on the host).
-    # On a CPU-only host this block is simply ignored and the container
-    # falls back to CPU automatically.
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+      # Runtime-only overrides that are NOT secrets.
+      - QDRANT_URL=http://172.30.0.133:6333
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8500/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s

@@ -25,6 +25,7 @@ installed.
 """
 
 import os
+import uuid
 from typing import Any, Dict, List, Optional
 
 
@@ -80,6 +81,29 @@ def _import_qdrant_client():
 # ──────────────────────────────────────────────────────────────────────────────
 # Adapter
 # ──────────────────────────────────────────────────────────────────────────────
+
+
+# Namespace for deriving deterministic Qdrant point IDs from arbitrary string
+# chunk ids (e.g. "movie_000000"). Qdrant only accepts unsigned-int or UUID
+# point ids, so non-UUID string ids are hashed into a stable uuid5.
+_QDRANT_ID_NAMESPACE = uuid.UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")  # NS_DNS
+
+
+def _to_qdrant_point_id(chunk_id: str) -> str:
+    """Return ``chunk_id`` if it is already a valid Qdrant point id (uint or
+    UUID); otherwise a deterministic ``uuid5`` derived from it."""
+    text = str(chunk_id)
+    try:
+        int(text)
+        return text  # already a valid unsigned integer
+    except (TypeError, ValueError):
+        pass
+    try:
+        uuid.UUID(text)
+        return text  # already a valid UUID
+    except (TypeError, ValueError, AttributeError):
+        return str(uuid.uuid5(_QDRANT_ID_NAMESPACE, text))
+
 
 class QdrantAdapter:
     """Adapter for Qdrant vector database operations.
@@ -212,9 +236,12 @@ class QdrantAdapter:
 
         points = [
             PointStruct(
-                id=str(chunk_id),
+                id=_to_qdrant_point_id(chunk_id),
                 vector=embedding,
                 payload={
+                    # Keep the ORIGINAL string id so query() can map results
+                    # back to "movie_000000" even when the point id is a UUID.
+                    "chunk_id": str(chunk_id),
                     "document": text,
                     **(metadata or {}),
                 },
@@ -305,11 +332,16 @@ class QdrantAdapter:
             # Qdrant returns cosine *distance* [0, 2]; convert to similarity.
             similarity = 1.0 - distance
             metadata = getattr(hit, "payload", None) or {}
+            # Map the Qdrant point id back to the ORIGINAL string id we stored
+            # during upsert (so callers get "movie_000000", not a UUID).
+            point_id = getattr(hit, "id", "")
+            original_id = metadata.get("chunk_id", point_id)
             results.append(
                 {
-                    "id": str(getattr(hit, "id", "")),
+                    "id": str(original_id),
                     "score": similarity,
-                    "metadata": dict(metadata),
+                    "metadata": {k: v for k, v in dict(metadata).items()
+                                 if k != "chunk_id"},
                 }
             )
         return results

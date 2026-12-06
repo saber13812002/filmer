@@ -54,7 +54,13 @@ class TimelineStage(BaseStage):
         from src.core.matching import Match
         matches_by_narration = {}
         
+        def _match_get(m, key, default=None):
+            if isinstance(m, dict):
+                return m.get(key, default)
+            return getattr(m, key, default)
+
         for match_data in search_output.matches:
+
             if isinstance(match_data, dict):
                 chunk_index = match_data.get("chunk_index", 0)
                 narration_time = match_data.get("narration_time", 0.0)
@@ -67,13 +73,13 @@ class TimelineStage(BaseStage):
                         break
                 
                 match = Match(
-                    segment_id=match_data["segment_id"],
-                    start_time=match_data["start_time"],
-                    end_time=match_data["end_time"],
-                    similarity_score=match_data["similarity_score"],
-                    narration_text=match_data.get("narration_text", ""),
+                    segment_id=_match_get(match_data, "segment_id"),
+                    start_time=_match_get(match_data, "start_time"),
+                    end_time=_match_get(match_data, "end_time"),
+                    similarity_score=_match_get(match_data, "similarity_score"),
+                    narration_text=_match_get(match_data, "narration_text", ""),
                     narration_time=narration_time,
-                    narration_file_id=match_data.get("narration_file_id")
+                    narration_file_id=_match_get(match_data, "narration_file_id")
                 )
                 
                 if entry_index not in matches_by_narration:
@@ -96,8 +102,10 @@ class TimelineStage(BaseStage):
             ]
         
         # Build timeline using interval-based approach
-        input_video = ingest_data.get("movie_video_path", "films/input/movie.mp4")
-        narration_audio = ingest_data.get("narration_audio_path") or ingest_data.get("narration_audio_files", [None])[0] or "films/narration/narration.m4a"
+        input_video = ingest_data.get("movie_video_path") or ingest_data.get("movie_srt_path") or "films/input/movie.mp4"
+        narration_audio = ingest_data.get("narration_audio_path") \
+            or (ingest_data.get("narration_audio_files") or [None])[0] \
+            or "films/narration/narration.m4a"
         output_video = str(self.get_outputs_path(project_id) / "final.mp4")
         
         timeline_options = None

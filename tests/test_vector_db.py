@@ -177,20 +177,21 @@ def test_chromadb_roundtrip(chroma_persist_dir):
     # Query back with the first chunk's own vector → it must be top-1.
     result = adapter.query(col, query_embeddings=[embeddings[0]], n_results=3)
     assert isinstance(result, dict)
-    top_id = result["ids"][0]
-    assert top_id == "movie_000000"
-    # The document and metadata must round-trip.
-    assert result["documents"][0] == chunks[0]
-    assert result["metadatas"][0] == {"lang": "en", "chunk": 0}
-    # The distance for the self-query must be ~0 → similarity 1 - distance ~ 1.
-    assert result["distances"][0] == pytest.approx(0.0, abs=1e-6)
+    # ChromaDB query() returns NESTED per-query lists: ids[0] is the
+    # full list of returned ids for the single query vector.
+    assert result["ids"][0][0] == "movie_000000"
+    # The document and metadata must round-trip (nested too).
+    assert result["documents"][0][0] == chunks[0]
+    assert result["metadatas"][0][0] == {"lang": "en", "chunk": 0}
+    # The distance for the self-query must be ~0.
+    assert result["distances"][0][0] == pytest.approx(0.0, abs=1e-6)
 
     # A metadata filter should narrow results to the FA chunk only.
     filtered = adapter.query(
         col, query_embeddings=[embeddings[0]], n_results=3, where={"lang": "fa"}
     )
-    assert filtered["ids"] == ["movie_000002"]
-    assert filtered["metadatas"][0] == {"lang": "fa", "chunk": 2}
+    assert filtered["ids"][0] == ["movie_000002"]
+    assert filtered["metadatas"][0][0] == {"lang": "fa", "chunk": 2}
 
     adapter.delete_collection(col)
     assert adapter.get_or_create_collection(col).count() == 0
@@ -365,7 +366,9 @@ def test_failover_to_backup(tmp_path, monkeypatch):
     assert result["language"] == "fa"
 
     # All services failing → ASRError carrying the per-service error map.
-    calls.clear()
+    # Re-populate the SAME dict the closures close over (clear() would
+    # empty it and make `calls[name] += 1` raise KeyError inside the fake).
+    calls.update({"primary": 0, "backup": 0})
 
     def _all_fail(svc, audio_path, language):
         calls[svc.name] += 1
@@ -456,7 +459,7 @@ def test_no_api_key_leak(mock_qdrant, monkeypatch):
     secret = "sk-super-secret-abcdef1234"
 
     # Masking: long values keep first 3 + last 4, short values are fully masked.
-    assert _mask_value(secret) == "sk-…f1234"
+    assert _mask_value(secret) == "sk-…1234"
     assert _mask_value("short") == "****"
     assert _mask_value("") == ""
 

@@ -7,7 +7,7 @@ validate with the *same* rules the runtime adapter uses (no duplicated logic).
 
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.adapters.asr_adapter import ASRServiceConfig
 
@@ -37,17 +37,20 @@ class ASRConfigPayload(BaseModel):
     is validated as an :class:`ASRServiceConfig`. ``_comment`` is optional and
     is preserved in the JSON file for operator readability.
     """
+    model_config = ConfigDict(populate_by_name=True)
+
     services: List[ASRServiceConfig] = Field(..., min_length=1)
-    _comment: Optional[str] = Field(
+    comment: Optional[str] = Field(
         default=None,
+        alias="_comment",
         description="Optional top-level comment preserved in the JSON file.",
     )
 
     def as_dict(self) -> Dict[str, Any]:
         """Serialize to the on-disk JSON shape (object with ``services`` array)."""
         out: Dict[str, Any] = {}
-        if self._comment is not None:
-            out["_comment"] = self._comment
+        if self.comment is not None:
+            out["_comment"] = self.comment
         out["services"] = [
             {k: v for k, v in svc.model_dump().items() if v is not None}
             for svc in self.services
@@ -57,8 +60,10 @@ class ASRConfigPayload(BaseModel):
 
 class ASRConfigResponse(BaseModel):
     """Body for ``GET /api/config/asr`` — the current failover chain."""
+    model_config = ConfigDict(populate_by_name=True)
+
     services: List[ASRServiceConfig]
-    _comment: Optional[str] = None
+    comment: Optional[str] = Field(default=None, alias="_comment")
 
 
 class SettingsPayload(BaseModel):

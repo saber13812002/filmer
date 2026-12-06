@@ -130,6 +130,9 @@ class EmbeddingAdapter:
             cached_embeddings = []
             texts_to_embed = []
             indices_to_embed = []
+            # Initialize so the combine-loop below does not raise
+            # UnboundLocalError when every text is already cached.
+            new_embeddings = []
             
             for i, text in enumerate(texts):
                 cache_key = self._get_cache_key(text)
