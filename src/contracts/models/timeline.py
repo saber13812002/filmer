@@ -74,7 +74,15 @@ class TimelineOptions(BaseModel):
     spoiler_risk_threshold: Optional[float] = Field(0.3, ge=0, le=1)
     max_duration: Optional[float] = None
     min_segment_length: Optional[float] = None
-    similarity_threshold: Optional[float] = None
+    similarity_threshold: Optional[float] = Field(
+        None, ge=0, le=1,
+        description="Minimum similarity score for a match to appear in the timeline."
+    )
+    ignore_threshold: Optional[bool] = Field(
+        False,
+        description="When True, skip the similarity threshold filter entirely. "
+                    "The highest-ranked match always goes into the timeline."
+    )
 
 
 class TimelineMetadata(BaseModel):

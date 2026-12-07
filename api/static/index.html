@@ -120,6 +120,18 @@
           <small>Default ASR language code.</small>
         </label>
 
+        <label class="field">
+          <span>Similarity threshold</span>
+          <input type="number" step="0.01" min="0" max="1" name="similarity_threshold" placeholder="0.75" />
+          <small>Minimum cosine similarity (0-1) for a match to appear in the timeline. Lower = more segments.</small>
+        </label>
+
+        <label class="field">
+          <span>Ignore threshold</span>
+          <input type="checkbox" name="ignore_threshold" />
+          <small>When checked, the threshold is bypassed entirely — the highest-ranked match always goes into the timeline.</small>
+        </label>
+
         <div class="field actions-row">
           <button type="submit" class="btn btn-primary">💾 Save settings</button>
         </div>

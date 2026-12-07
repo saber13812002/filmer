@@ -92,6 +92,15 @@ class SettingsPayload(BaseModel):
         default=None,
         description="Default ASR language code (fa/en/fr/de/auto).",
     )
+    similarity_threshold: Optional[float] = Field(
+        default=None, ge=0, le=1,
+        description="Minimum similarity score for timeline segments (0-1).",
+    )
+    ignore_threshold: Optional[bool] = Field(
+        default=None,
+        description="When True, skip the similarity threshold filter entirely. "
+                    "The highest-ranked match always appears in the timeline.",
+    )
 
     def as_dict(self, include_unset: bool = False) -> Dict[str, Any]:
         """Serialize. When ``include_unset`` is False, only explicitly-provided
@@ -106,6 +115,8 @@ class SettingsResponse(BaseModel):
     srt_offset: float = 0.0
     max_duration: float = 180.0
     default_language: str = "fa"
+    similarity_threshold: float = 0.75
+    ignore_threshold: bool = False
 
 
 class ServiceHealth(BaseModel):

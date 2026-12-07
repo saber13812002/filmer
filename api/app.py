@@ -61,11 +61,13 @@ SETTINGS_CONFIG_PATH = CONFIG_DIR / "settings.json"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
-    "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
-    "vector_db": "chromadb",
+    "embedding_model": "litellm:Qwen3-Embedding-0.6B",
+    "vector_db": "qdrant",
     "srt_offset": 0.0,
     "max_duration": 180.0,
     "default_language": "fa",
+    "similarity_threshold": 0.75,
+    "ignore_threshold": False,
 }
 
 # Environment variable that holds the LiteLLM gateway key. We only ever expose
@@ -265,7 +267,7 @@ def api_set_settings(payload: SettingsPayload) -> SettingsResponse:
         return SettingsResponse(**current)
     current.update(update)
     # Normalize numeric types to float for on-disk consistency.
-    for num_key in ("srt_offset", "max_duration"):
+    for num_key in ("srt_offset", "max_duration", "similarity_threshold"):
         if num_key in current:
             try:
                 current[num_key] = float(current[num_key])

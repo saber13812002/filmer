@@ -320,6 +320,8 @@
       f.srt_offset.value = data.srt_offset == null ? "" : String(data.srt_offset);
       f.max_duration.value = data.max_duration == null ? "" : String(data.max_duration);
       f.default_language.value = data.default_language || "fa";
+      f.similarity_threshold.value = data.similarity_threshold == null ? "0.75" : String(data.similarity_threshold);
+      f.ignore_threshold.checked = !!data.ignore_threshold;
     } catch (e) {
       flashStatus("settings", "err", "Failed to load settings: " + e.message);
     }
@@ -334,6 +336,8 @@
       srt_offset: f.srt_offset.value === "" ? null : parseFloat(f.srt_offset.value),
       max_duration: f.max_duration.value === "" ? null : parseFloat(f.max_duration.value),
       default_language: f.default_language.value,
+      similarity_threshold: f.similarity_threshold.value === "" ? null : parseFloat(f.similarity_threshold.value),
+      ignore_threshold: f.ignore_threshold.checked,
     };
     try {
       await req("POST", API.settingsPost, body);
