@@ -51,6 +51,22 @@ class IndexStage(BaseStage):
         from src.core.chunking import chunk_srt_entries_3_sentence
         chunks = chunk_srt_entries_3_sentence(srt_entries)
         
+        # Determine embedding dimension from model name or config
+        embedding_dim = 1024 if "1024" in str(self.embedding_model) else 384
+        if config and config.get("embedding_dim"):
+            embedding_dim = config["embedding_dim"]
+        # Also check global settings
+        try:
+            from pathlib import Path as _P
+            _settings_path = _P("/app/config/settings.json")
+            if _settings_path.exists():
+                import json as _json
+                _settings = _json.load(open(_settings_path))
+                if _settings.get("embedding_dim"):
+                    embedding_dim = _settings["embedding_dim"]
+        except Exception:
+            pass
+        
         # Initialize vector-DB adapter (backend-selectable; chromadb default).
         index_path = self.get_project_path(project_id) / "index" / "chroma"
         if self.vector_db == "qdrant":
@@ -59,6 +75,7 @@ class IndexStage(BaseStage):
                 collection_name=f"movie_subtitles_{project_id}",
                 url=self.qdrant_url,
                 api_key=self.qdrant_api_key,
+                dimension=embedding_dim,
             )
             index_backend = "qdrant"
         else:
@@ -80,15 +97,18 @@ class IndexStage(BaseStage):
         metadatas = []
         ids = []
         for i, chunk in enumerate(chunks):
-            # Calculate center time (middle entry time)
-            center_entry = chunk.entries[len(chunk.entries) // 2] if chunk.entries else None
-            center_time = center_entry.start_time if center_entry else chunk.start_time
-            
+            # Use the CURRENT entry's exact time range for metadata.
+            # The full window (start_time/end_time) is still available on the
+            # chunk for reference, but the recorded segment times must be
+            # the current entry's so that timeline segments align precisely
+            # with the subtitle in the SRT.
+            center_time = (chunk.current_start_time + chunk.current_end_time) / 2.0
+
             metadatas.append({
-                "start_time": chunk.start_time,
-                "end_time": chunk.end_time,
+                "start_time": chunk.current_start_time,
+                "end_time": chunk.current_end_time,
                 "center_time": center_time,
-                "duration": chunk.duration,
+                "duration": chunk.current_duration,
                 "word_count": chunk.word_count,
                 "sentence_index": i,  # Index of center sentence
                 "sentence_count": len(chunk.entries)  # Number of sentences in chunk (1-3)
@@ -147,4 +167,3 @@ class IndexStage(BaseStage):
     def validate(self, config: Optional[Dict[str, Any]] = None) -> bool:
         """Validate index configuration"""
         return True
-

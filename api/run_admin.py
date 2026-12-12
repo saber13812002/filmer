@@ -14,6 +14,7 @@ Usage (from the repo root):
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -30,8 +31,9 @@ def main() -> int:
     )
     parser.add_argument("--host", default="0.0.0.0",
                         help="Bind host (default: 0.0.0.0)")
-    parser.add_argument("--port", type=int, default=8500,
-                        help="Bind port (default: 8500)")
+    parser.add_argument("--port", type=int,
+                        default=int(os.environ.get("ADMIN_PORT", "8500")),
+                        help="Bind port (default: $ADMIN_PORT or 8500)")
     parser.add_argument("--reload", action="store_true",
                         help="Enable auto-reload (dev only)")
     args = parser.parse_args()

@@ -1,8 +1,5 @@
 """Stage 4: Timeline generation"""
 
-import logging
-logger = logging.getLogger(__name__)
-
 from pathlib import Path
 from typing import Dict, Any, Optional
 import json
@@ -13,20 +10,6 @@ from src.contracts.models.stage_outputs import SearchOutput, SearchMatch
 from src.core.matching import filter_by_similarity_threshold, remove_severe_overlaps
 from src.core.filtering import merge_nearby_segments
 from src.core.timeline_builder import build_timeline, save_timeline_json
-
-import json as _json
-
-
-def _load_global_settings() -> dict:
-    """Best-effort read of config/settings.json for global pipeline defaults."""
-    try:
-        from pathlib import Path as _P
-        cfg = _P(__file__).resolve().parent.parent.parent / "config" / "settings.json"
-        if cfg.exists():
-            return _json.loads(cfg.read_text(encoding="utf-8"))
-    except Exception:
-        pass
-    return {}
 
 
 class TimelineStage(BaseStage):
@@ -71,99 +54,78 @@ class TimelineStage(BaseStage):
         from src.core.matching import Match
         matches_by_narration = {}
         
-        def _match_get(m, key, default=None):
-            if isinstance(m, dict):
-                return m.get(key, default)
-            return getattr(m, key, default)
-
-        # Use raw dicts from search_data (not search_output.matches) because
-        # the SearchMatch Pydantic model drops chunk_index, narration_time,
-        # and result_rank. We need those fields to map matches to narration
-        # entries.
-        raw_match_dicts = search_data.get("matches", [])
-        
-        for match_data in raw_match_dicts:
-            # match_data is always a dict here (from JSON)
-            chunk_index = match_data.get("chunk_index", 0)
-            narration_time = match_data.get("narration_time", 0.0)
-            
-            # Find narration entry index
-            entry_index = 0
-            for i, entry in enumerate(all_narration_entries):
-                if entry.start_time <= narration_time <= entry.end_time:
-                    entry_index = i
-                    break
-            
-            match = Match(
-                segment_id=match_data.get("segment_id"),
-                start_time=match_data.get("start_time"),
-                end_time=match_data.get("end_time"),
-                similarity_score=match_data.get("similarity_score"),
-                narration_text=match_data.get("narration_text", ""),
-                narration_time=narration_time,
-                narration_file_id=match_data.get("narration_file_id")
-            )
-            
-            if entry_index not in matches_by_narration:
-                matches_by_narration[entry_index] = []
-            matches_by_narration[entry_index].append(match)
+        for match_data in search_output.matches:
+            if isinstance(match_data, dict):
+                chunk_index = match_data.get("chunk_index", 0)
+                narration_time = match_data.get("narration_time", 0.0)
+                
+                # Find narration entry index
+                entry_index = 0
+                for i, entry in enumerate(all_narration_entries):
+                    if entry.start_time <= narration_time <= entry.end_time:
+                        entry_index = i
+                        break
+                
+                match = Match(
+                    segment_id=match_data["segment_id"],
+                    start_time=match_data["start_time"],
+                    end_time=match_data["end_time"],
+                    similarity_score=match_data["similarity_score"],
+                    narration_text=match_data.get("narration_text", ""),
+                    narration_time=narration_time,
+                    narration_file_id=match_data.get("narration_file_id")
+                )
+                
+                if entry_index not in matches_by_narration:
+                    matches_by_narration[entry_index] = []
+                matches_by_narration[entry_index].append(match)
         
         # Sort matches by similarity score (best first)
         for entry_index in matches_by_narration:
             matches_by_narration[entry_index].sort(key=lambda m: m.similarity_score, reverse=True)
         
-        # Apply similarity threshold (configurable + bypassable)
-        global_settings = _load_global_settings()
+        # Apply similarity threshold
         similarity_threshold = 0.75
         ignore_threshold = False
         if project_config and project_config.get("options"):
-            similarity_threshold = project_config["options"].get("similarity_threshold", similarity_threshold)
+            similarity_threshold = project_config["options"].get("similarity_threshold", 0.75)
             ignore_threshold = project_config["options"].get("ignore_threshold", False)
-        else:
-            # Fall back to global settings.json
-            similarity_threshold = global_settings.get("similarity_threshold", similarity_threshold)
-            ignore_threshold = global_settings.get("ignore_threshold", False)
-
-        if ignore_threshold:
-            logger.info("ignore_threshold=True: skipping similarity threshold filter")
-            # No filtering — keep all matches, best rank goes to timeline
-        else:
+        
+        if not ignore_threshold:
             for entry_index in matches_by_narration:
                 matches_by_narration[entry_index] = [
                     m for m in matches_by_narration[entry_index]
                     if m.similarity_score >= similarity_threshold
                 ]
-            logger.info("similarity_threshold=%.4f: filtered matches", similarity_threshold)
         
         # Build timeline using interval-based approach
-        input_video = ingest_data.get("movie_video_path") or ingest_data.get("movie_srt_path") or "films/input/movie.mp4"
-        narration_audio = ingest_data.get("narration_audio_path") \
-            or (ingest_data.get("narration_audio_files") or [None])[0] \
-            or "films/narration/narration.m4a"
+        input_video = ingest_data.get("movie_video_path", "films/input/movie.mp4")
+        narration_audio = ingest_data.get("narration_audio_path") or ingest_data.get("narration_audio_files", [None])[0] or "films/narration/narration.m4a"
         output_video = str(self.get_outputs_path(project_id) / "final.mp4")
         
         timeline_options = None
         min_time_gap = 30.0
-        max_duration = global_settings.get("max_duration", 180.0)
         if project_config and project_config.get("options"):
             opts = project_config["options"]
             timeline_options = TimelineOptions(
                 spoiler_safe_mode=opts.get("spoiler_safe_mode", False),
                 spoiler_risk_threshold=opts.get("spoiler_risk_threshold", 0.3),
-                max_duration=opts.get("max_duration", max_duration),
+                max_duration=opts.get("max_duration"),
                 min_segment_length=opts.get("min_segment_length", 3.0),
-                similarity_threshold=opts.get("similarity_threshold", similarity_threshold),
-                ignore_threshold=opts.get("ignore_threshold", ignore_threshold)
+                similarity_threshold=opts.get("similarity_threshold", 0.75),
+                # --- Segment duration control (opt-in) ---
+                segment_duration_mode=opts.get("segment_duration_mode"),
+                segment_duration_fixed=opts.get("segment_duration_fixed", 5.0),
+                segment_duration_seed=opts.get("segment_duration_seed"),
+                agentic_llm_model=opts.get("agentic_llm_model", "gpt-4o-mini"),
+                agentic_llm_base_url=opts.get("agentic_llm_base_url"),
+                agentic_llm_api_key=opts.get("agentic_llm_api_key"),
+                agentic_llm_max_calls=int(opts.get("agentic_llm_max_calls", 200)),
+                agentic_llm_timeout=float(opts.get("agentic_llm_timeout", 30.0)),
+                agentic_llm_max_tokens=int(opts.get("agentic_llm_max_tokens", 150)),
             )
+            # Copyright compliance time gap (can be configurable)
             min_time_gap = opts.get("copyright_min_gap", 30.0)
-        else:
-            # Always create options with global defaults so max_duration
-            # truncation is applied.
-            timeline_options = TimelineOptions(
-                max_duration=max_duration,
-                similarity_threshold=similarity_threshold,
-                ignore_threshold=ignore_threshold,
-            )
         
         from src.core.timeline_builder import build_timeline_for_narration_intervals
         
@@ -187,16 +149,6 @@ class TimelineStage(BaseStage):
         # Collect the 2nd/3rd ranked (rank 1 and 2) matches for each
         # narration chunk and write them to alternative.json so downstream
         # consumers can offer fallback segments.
-        #
-        # NOTE: we use the raw `search_data["matches"]` (list of dicts) rather
-        # than `search_output.matches` (list of SearchMatch objects) because
-        # the SearchMatch Pydantic model does not carry the `result_rank`
-        # field — it is only present in the raw JSON written by SearchStage.
-        #
-        # The `search_data` dict comes from `load_input()` (the on-disk
-        # `search_output.json`), so its `matches` entries are plain dicts.
-        # `search_output.matches` (from `SearchOutput(**search_data)`) are
-        # SearchMatch model instances, which is why we must NOT use that here.
         raw_matches = search_data.get("matches", [])
         self._write_alternatives(project_id, raw_matches)
 
@@ -253,4 +205,3 @@ class TimelineStage(BaseStage):
     def validate(self, config: Optional[Dict[str, Any]] = None) -> bool:
         """Validate timeline configuration"""
         return True
-

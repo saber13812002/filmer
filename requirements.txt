@@ -36,3 +36,5 @@ torchaudio>=2.0.0
 # Administration Web API (api/ + api/run_admin.py)
 fastapi>=0.100.0
 uvicorn[standard]>=0.23.0
+# Required by FastAPI file-upload endpoints (POST /api/projects/{id}/movie etc.)
+python-multipart>=0.0.9

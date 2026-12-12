@@ -159,7 +159,8 @@ def _hms_to_seconds(s: Union[str, int, float]) -> float:
     hours, minutes, seconds, frac = m.groups()
     total = int(hours) * 3600 + int(minutes) * 60 + int(seconds)
     if frac is not None:
-        # Normalize to milliseconds (pad right): "48" -> 0.048, "4" -> 0.004
+        # Normalize the fraction as the leading digits of the decimal part
+        # (pad right): "480" -> 0.480, "48" -> 0.48, "4" -> 0.4.
         frac = (frac + "000")[:3]
         total += int(frac) / 1000.0
     return total

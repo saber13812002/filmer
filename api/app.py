@@ -39,6 +39,10 @@ from src.adapters.asr_adapter import (
     load_asr_config,
 )
 
+from .routes import delivery as delivery_routes
+from .routes import jobs as jobs_routes
+from .routes import projects as projects_routes
+
 from .models import (
     ASRConfigPayload,
     ASRConfigResponse,
@@ -61,13 +65,12 @@ SETTINGS_CONFIG_PATH = CONFIG_DIR / "settings.json"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
-    "embedding_model": "litellm:Qwen3-Embedding-0.6B",
-    "vector_db": "qdrant",
+    "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+    "vector_db": "chromadb",
     "srt_offset": 0.0,
     "max_duration": 180.0,
+    "max_scene_repeats": 2,
     "default_language": "fa",
-    "similarity_threshold": 0.75,
-    "ignore_threshold": False,
 }
 
 # Environment variable that holds the LiteLLM gateway key. We only ever expose
@@ -180,6 +183,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Web-flow routers (projects / uploads / async jobs / delivery).
+# Mounted before the static UI so /api/* always wins.
+app.include_router(projects_routes.router)
+app.include_router(jobs_routes.router)
+app.include_router(delivery_routes.router)
+
 
 # ── API routes ────────────────────────────────────────────────────────────────
 
@@ -233,7 +242,7 @@ def api_get_asr_config() -> ASRConfigResponse:
 
     return ASRConfigResponse(
         services=services,
-        _comment=raw.get("_comment") if isinstance(raw, dict) else None,
+        comment=raw.get("_comment") if isinstance(raw, dict) else None,
     )
 
 
@@ -248,7 +257,7 @@ def api_set_asr_config(payload: ASRConfigPayload) -> ASRConfigResponse:
         _atomic_write_json(ASR_CONFIG_PATH, data)
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"Failed to write ASR config: {e}")
-    return ASRConfigResponse(services=payload.services, _comment=payload._comment)
+    return ASRConfigResponse(services=payload.services, comment=payload.comment)
 
 
 @app.get("/api/config/settings", response_model=SettingsResponse)
@@ -266,13 +275,45 @@ def api_set_settings(payload: SettingsPayload) -> SettingsResponse:
         # Nothing provided → return current settings unchanged.
         return SettingsResponse(**current)
     current.update(update)
-    # Normalize numeric types to float for on-disk consistency.
-    for num_key in ("srt_offset", "max_duration", "similarity_threshold"):
-        if num_key in current:
+    # Normalize max_duration: None or <= 0 means "no duration cap".
+    if "max_duration" in current:
+        md = current["max_duration"]
+        if md is None:
+            current["max_duration"] = None
+        else:
+            try:
+                current["max_duration"] = None if float(md) <= 0 else float(md)
+            except (TypeError, ValueError):
+                current["max_duration"] = DEFAULT_SETTINGS["max_duration"]
+    # Normalize the remaining numeric settings to float (skip nulls).
+    for num_key in ("srt_offset", "segment_duration_fixed",
+                    "similarity_threshold", "light_output_max_mb"):
+        if num_key in current and current[num_key] is not None:
             try:
                 current[num_key] = float(current[num_key])
             except (TypeError, ValueError):
-                current[num_key] = DEFAULT_SETTINGS[num_key]
+                current.pop(num_key, None)
+    # Normalize the scene-repeat cap to a positive int.
+    if "max_scene_repeats" in current:
+        try:
+            current["max_scene_repeats"] = max(1, int(float(current["max_scene_repeats"])))
+        except (TypeError, ValueError):
+            current["max_scene_repeats"] = DEFAULT_SETTINGS["max_scene_repeats"]
+
+    # Normalize segment-duration seed to int (or null).
+    if "segment_duration_seed" in current and current["segment_duration_seed"] is not None:
+        try:
+            current["segment_duration_seed"] = int(current["segment_duration_seed"])
+        except (TypeError, ValueError):
+            current["segment_duration_seed"] = None
+    # Segment-duration mode must be a known mode (or null).
+    if "segment_duration_mode" in current and current["segment_duration_mode"] is not None:
+        if current["segment_duration_mode"] not in (
+                "fixed", "random", "subtitle_sync", "agentic_llm"):
+            current["segment_duration_mode"] = None
+    # ignore_threshold must be a real bool.
+    if "ignore_threshold" in current:
+        current["ignore_threshold"] = bool(current["ignore_threshold"])
     try:
         _atomic_write_json(SETTINGS_CONFIG_PATH, current)
     except OSError as e:

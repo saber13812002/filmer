@@ -304,6 +304,8 @@ def step_index(args, ctx) -> Tuple[bool, List[str], Dict[str, Any]]:
         model_name=args.embedding_model,
         cache_dir=cache_dir,
         device=_map_device(args.device),
+        embedding_dim=args.embedding_dim,
+        litellm_base_url=args.litellm_base_url,
     )
     en_sample = parse_srt_file(movie_en)[:3]
     fa_sample = parse_srt_file(movie_fa)[:3]
@@ -324,6 +326,8 @@ def step_index(args, ctx) -> Tuple[bool, List[str], Dict[str, Any]]:
         vector_db=args.vector_db,
         qdrant_url=args.qdrant_url,
         qdrant_api_key=args.qdrant_api_key,
+        embedding_dim=args.embedding_dim,
+        litellm_base_url=args.litellm_base_url,
     )
     index_result = stage.run(project_id)
     index_out = stage.save_output(project_id, index_result)
@@ -351,11 +355,13 @@ def step_index(args, ctx) -> Tuple[bool, List[str], Dict[str, Any]]:
         from src.core.vector_db import create_vector_db
         index_path = REPO_ROOT / "projects" / project_id / "index" / "chroma"
         if backend == "qdrant":
+            _dim = args.embedding_dim or emb.embedding_dim
             db = create_vector_db(
                 "qdrant",
                 collection_name=collection,
                 url=args.qdrant_url,
                 api_key=args.qdrant_api_key,
+                dimension=_dim,
             )
             results = db.query(embedding=probe_emb, n_results=3)
             top_ids = [r["id"] for r in results]
@@ -466,6 +472,8 @@ def step_search_timeline(args, ctx) -> Tuple[bool, List[str], Dict[str, Any]]:
         vector_db=args.vector_db,
         qdrant_url=args.qdrant_url,
         qdrant_api_key=args.qdrant_api_key,
+        embedding_dim=args.embedding_dim,
+        litellm_base_url=args.litellm_base_url,
     )
     search_result = search_stage.run(project_id)
     search_out = search_stage.save_output(project_id, search_result)
@@ -672,8 +680,12 @@ def main():
     parser.add_argument("--qdrant-api-key", default=None,
                         help="Qdrant API key (default: $QDRANT_API_KEY; never hardcoded)")
     parser.add_argument("--embedding-model",
-                        default="sentence-transformers/all-MiniLM-L6-v2",
-                        help="Embedding model name")
+                        default="litellm:Qwen3-Embedding-0.6B",
+                        help="Embedding model name (prefix with litellm: for LiteLLM backend)")
+    parser.add_argument("--embedding-dim", type=int, default=None,
+                        help="Embedding vector dimension (auto-detected if omitted)")
+    parser.add_argument("--litellm-base-url", default=None,
+                        help="LiteLLM base URL (default: $LITELLM_BASE_URL or http://localhost:4000)")
     parser.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto",
                         help="Device for embeddings (default: auto)")
     parser.add_argument("--max-duration", type=float, default=180.0,

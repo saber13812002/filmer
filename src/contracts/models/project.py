@@ -21,9 +21,54 @@ class ProjectOptions(BaseModel):
         le=1,
         description="Minimum similarity score for segment selection"
     )
+    ignore_threshold: bool = Field(
+        default=False,
+        description="If True, skip similarity filtering (use all matches regardless of score)"
+    )
+    copyright_min_gap: float = Field(
+        default=30.0,
+        description="Minimum time gap (s) between consecutive movie segments"
+    )
     preset: Literal["quick", "standard", "spoiler_safe", "high_quality"] = Field(
         default="standard",
         description="Processing preset"
+    )
+
+    # --- Segment duration control (opt-in; None = current behaviour) ---
+    segment_duration_mode: Optional[
+        Literal["fixed", "random", "subtitle_sync", "agentic_llm"]
+    ] = Field(
+        None,
+        description=(
+            "Segment duration control mode. None (default) keeps existing "
+            "behaviour. 'fixed', 'random', 'subtitle_sync' are offline; "
+            "'agentic_llm' calls an LLM per segment with fallback."
+        ),
+    )
+    segment_duration_fixed: float = Field(
+        5.0, ge=3.0, le=7.0,
+        description="Target duration for mode='fixed' (clamped 3-7 s).",
+    )
+    segment_duration_seed: Optional[int] = Field(
+        None, description="RNG seed for mode='random' (reproducibility).",
+    )
+    agentic_llm_model: str = Field(
+        "gpt-4o-mini", description="Model name for mode='agentic_llm'.",
+    )
+    agentic_llm_base_url: Optional[str] = Field(
+        None, description="OpenAI-compatible base URL for mode='agentic_llm'.",
+    )
+    agentic_llm_api_key: Optional[str] = Field(
+        None, description="API key for mode='agentic_llm'.",
+    )
+    agentic_llm_max_calls: int = Field(
+        200, ge=1, description="Max LLM calls for mode='agentic_llm'.",
+    )
+    agentic_llm_timeout: float = Field(
+        30.0, ge=1.0, description="Per-call timeout (s) for mode='agentic_llm'.",
+    )
+    agentic_llm_max_tokens: int = Field(
+        150, ge=10, description="Token budget per response for mode='agentic_llm'.",
     )
 
 
@@ -68,4 +113,3 @@ class ProjectConfig(BaseModel):
                 }
             }
         }
-

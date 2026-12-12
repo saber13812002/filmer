@@ -1,6 +1,6 @@
 """Pydantic models for Timeline schema v1.0"""
 
-from typing import Optional, List, Literal
+from typing import Any, Dict, Optional, List, Literal
 from pydantic import BaseModel, Field
 from datetime import datetime
 
@@ -74,14 +74,54 @@ class TimelineOptions(BaseModel):
     spoiler_risk_threshold: Optional[float] = Field(0.3, ge=0, le=1)
     max_duration: Optional[float] = None
     min_segment_length: Optional[float] = None
-    similarity_threshold: Optional[float] = Field(
-        None, ge=0, le=1,
-        description="Minimum similarity score for a match to appear in the timeline."
+    similarity_threshold: Optional[float] = None
+    max_scene_repeats: int = Field(
+        2,
+        ge=1,
+        description=(
+            "Maximum number of times the same scene/time-range may be reused "
+            "across the output segments. When a candidate's scene has already "
+            "been used this many times, the next-ranked alternative (search) "
+            "candidate is preferred instead. 1 = show each scene at most "
+            "once. Default: 2."
+        ),
     )
-    ignore_threshold: Optional[bool] = Field(
-        False,
-        description="When True, skip the similarity threshold filter entirely. "
-                    "The highest-ranked match always goes into the timeline."
+
+    # --- Segment duration control (opt-in; None = current behaviour) ---
+    segment_duration_mode: Optional[
+        Literal["fixed", "random", "subtitle_sync", "agentic_llm"]
+    ] = Field(
+        None,
+        description=(
+            "Segment duration control mode. None (default) keeps existing "
+            "behaviour. 'fixed', 'random', 'subtitle_sync' are offline; "
+            "'agentic_llm' calls an LLM per segment with fallback."
+        ),
+    )
+    segment_duration_fixed: float = Field(
+        5.0, ge=3.0, le=7.0,
+        description="Target duration for mode='fixed' (clamped 3-7 s).",
+    )
+    segment_duration_seed: Optional[int] = Field(
+        None, description="RNG seed for mode='random' (reproducibility).",
+    )
+    agentic_llm_model: str = Field(
+        "gpt-4o-mini", description="Model name for mode='agentic_llm'.",
+    )
+    agentic_llm_base_url: Optional[str] = Field(
+        None, description="OpenAI-compatible base URL for mode='agentic_llm'.",
+    )
+    agentic_llm_api_key: Optional[str] = Field(
+        None, description="API key for mode='agentic_llm'.",
+    )
+    agentic_llm_max_calls: int = Field(
+        200, ge=1, description="Max LLM calls for mode='agentic_llm'.",
+    )
+    agentic_llm_timeout: float = Field(
+        30.0, ge=1.0, description="Per-call timeout (s) for mode='agentic_llm'.",
+    )
+    agentic_llm_max_tokens: int = Field(
+        150, ge=10, description="Token budget per response for mode='agentic_llm'.",
     )
 
 
@@ -92,6 +132,14 @@ class TimelineMetadata(BaseModel):
     generated_at: Optional[datetime] = None
     version: Optional[str] = "1.0"
     options: Optional[TimelineOptions] = None
+    final_cap_stats: Optional[Dict[str, Any]] = Field(
+        None,
+        description=(
+            "Statistics of the post-slice scene-cap enforcement pass "
+            "(applied after the segment-duration mode rewrote clip ranges): "
+            "applied, kept, substitutions, drops, final_segments."
+        ),
+    )
 
 
 class Timeline(BaseModel):
@@ -115,4 +163,3 @@ class Timeline(BaseModel):
                 ]
             }
         }
-

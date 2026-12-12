@@ -49,6 +49,18 @@ class SearchStage(BaseStage):
         
         if not narration_srt_files:
             raise StageExecutionError("No narration SRT files found in ingest output")
+        
+        # Determine embedding dimension from settings
+        embedding_dim = 1024 if "1024" in str(self.embedding_model) else 384
+        try:
+            _settings_path = Path("/app/config/settings.json")
+            if _settings_path.exists():
+                _settings = json.load(open(_settings_path))
+                if _settings.get("embedding_dim"):
+                    embedding_dim = _settings["embedding_dim"]
+        except Exception:
+            pass
+        
         # Initialize vector-DB adapter (backend-selectable; chromadb default).
         index_path = self.get_project_path(project_id) / "index" / "chroma"
         if self.vector_db == "qdrant":
@@ -57,6 +69,7 @@ class SearchStage(BaseStage):
                 collection_name=f"movie_subtitles_{project_id}",
                 url=self.qdrant_url,
                 api_key=self.qdrant_api_key,
+                dimension=embedding_dim,
             )
             search_backend = "qdrant"
         else:
@@ -94,7 +107,7 @@ class SearchStage(BaseStage):
                 center_entry = chunk.entries[len(chunk.entries) // 2] if chunk.entries else None
                 narration_time = center_entry.start_time if center_entry else chunk.start_time
                 
-                # Embed query chunk
+                # Embed query chunk (uses prev+current+next text for richer context)
                 query_embedding = embedding_adapter.embed_text(chunk.text)
                 
                 # Query the vector DB (get top 3 results for fallback options).
@@ -122,6 +135,8 @@ class SearchStage(BaseStage):
                             metadata = results[i]["metadata"]
                             similarity_score = results[i]["score"]
                         
+                        # start_time/end_time from metadata are the CURRENT
+                        # entry's times (set by IndexStage using chunk.current_*)
                         match = SearchMatch(
                             segment_id=id_val,
                             start_time=metadata["start_time"],
@@ -129,7 +144,7 @@ class SearchStage(BaseStage):
                             similarity_score=similarity_score,
                             narration_text=chunk.text
                         )
-                        # Add narration file identifier
+                        # Add narration file identifier and tracking info
                         match_dict = match.model_dump()
                         match_dict["narration_file_id"] = f"narration_{narration_file_idx}"
                         match_dict["narration_time"] = narration_time
@@ -139,11 +154,6 @@ class SearchStage(BaseStage):
                         all_matches.append(match_dict)
         
         output = SearchOutput(matches=all_matches)
-        # SearchMatch (declared type for SearchOutput.matches) only declares
-        # a few fields, so the enriched keys (narration_time, narration_file_id,
-        # chunk_index, result_rank) are dropped during validation. Downstream
-        # TimelineStage needs them, so keep `matches` as the raw enriched dicts.
-        output.matches = all_matches
         result = output.model_dump()
         result["vector_db"] = search_backend
         return result
@@ -171,4 +181,3 @@ class SearchStage(BaseStage):
     def validate(self, config: Optional[Dict[str, Any]] = None) -> bool:
         """Validate search configuration"""
         return True
-
